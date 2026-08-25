@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mapa Mental - Sistema Cardiovascular</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Roboto:wght@400;500;700&display=swap');
+
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --primary: #ef4444; 
+      --success: #10b981; 
+      --text: #f8fafc;
+      --border: #334155;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      font-family: 'Roboto', sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 15px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 25px;
+      width: 100%;
+    }
+
+    header h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.8rem;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      text-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
+    }
+    header p { color: #94a3b8; font-size: 1rem; margin-top: 5px; }
+
+    /* Container Principal do Mapa Mental */
+    .game-board {
+      position: relative;
+      width: 100%;
+      max-width: 1000px;
+      display: flex;
+      justify-content: space-between;
+      gap: 30px;
+      padding: 10px 0;
+    }
+
+    /* O Canvas que vai desenhar as retas */
+    #lines-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none; 
+      z-index: 1;
+    }
+
+    /* Colunas */
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px; /* Espaçamento menor para caber mais itens */
+      width: 47%;
+      z-index: 2;
+    }
+
+    /* Estilo dos Botões/Nós */
+    .node {
+      background: var(--card-bg);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+      transition: all 0.2s ease;
+      position: relative;
+      user-select: none;
+      line-height: 1.4;
+    }
+
+    .node:hover {
+      border-color: #64748b;
+      transform: translateY(-2px);
+    }
+
+    /* Pontos de conexão virtuais (as "bolinhas") */
+    .col-left .node::after {
+      content: ''; position: absolute; right: -8px; top: 50%; transform: translateY(-50%);
+      width: 10px; height: 10px; background: var(--border); border-radius: 50%;
+      transition: 0.3s;
+    }
+    .col-right .node::before {
+      content: ''; position: absolute; left: -8px; top: 50%; transform: translateY(-50%);
+      width: 10px; height: 10px; background: var(--border); border-radius: 50%;
+      transition: 0.3s;
+    }
+
+    /* Estados dos Nós (Selecionado, Correto, Errado) */
+    .node.selected {
+      border-color: var(--primary);
+      background: rgba(239, 68, 68, 0.1);
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+    }
+    .col-left .node.selected::after, .col-right .node.selected::before {
+      background: var(--primary);
+      box-shadow: 0 0 8px var(--primary);
+    }
+
+    .node.connected {
+      border-color: var(--success);
+      background: rgba(16, 185, 129, 0.05);
+      color: #34d399;
+      pointer-events: none;
+    }
+    .col-left .node.connected::after, .col-right .node.connected::before {
+      background: var(--success);
+    }
+
+    .shake { animation: shake 0.4s; border-color: var(--primary) !important; color: var(--primary); }
+    
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-4px); }
+      50% { transform: translateX(4px); }
+      75% { transform: translateX(-4px); }
+    }
+
+    /* Tela de Vitória */
+    #win-screen {
+      display: none; text-align: center; margin-top: 25px; z-index: 10; padding-bottom: 30px;
+    }
+    #win-screen h2 { color: var(--success); font-family: 'Orbitron', sans-serif; font-size: 1.8rem; }
+    .btn-restart {
+      margin-top: 15px; padding: 12px 25px; font-size: 1rem; font-weight: bold;
+      background: var(--primary); color: white; border: none; border-radius: 8px; cursor: pointer;
+    }
+    .btn-restart:hover { background: #dc2626; }
+
+    @media (max-width: 650px) {
+      .game-board { gap: 15px; }
+      .node { font-size: 0.75rem; padding: 10px; }
+      header h1 { font-size: 1.4rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1><i class="fas fa-project-diagram"></i> Mapa Mental</h1>
+    <p>Conecte o termo à sua função correta para formar o sistema!</p>
+  </header>
+
+  <div class="game-board" id="board">
+    <canvas id="lines-canvas"></canvas>
+    
+    <!-- Lado Esquerdo (Termos) -->
+    <div class="col col-left" id="concepts-col"></div>
+    
+    <!-- Lado Direito (Definições) -->
+    <div class="col col-right" id="defs-col"></div>
+  </div>
+
+  <div id="win-screen">
+    <h2><i class="fas fa-trophy"></i> Circuito Completo!</h2>
+    <p>Você mapeou o sistema cardiovascular com precisão.</p>
+    <button class="btn-restart" onclick="initGame()">Jogar Novamente</button>
+  </div>
+
+  <script>
+    // Banco de Dados Expandido (10 pares com conceitos profundos da pesquisa)
+    const pairs = [
+      { id: '1', concept: 'Átrio Direito', def: 'Recebe o sangue com pouco oxigênio que vem do corpo pelas veias cavas' },
+      { id: '2', concept: 'Ventrículo Direito', def: 'Bombeia o sangue para os pulmões através das artérias pulmonares' },
+      { id: '3', concept: 'Átrio Esquerdo', def: 'Recebe o sangue rico em oxigênio vindo direto dos pulmões' },
+      { id: '4', concept: 'Ventrículo Esquerdo', def: 'Possui parede muscular mais grossa para bombear sangue para todo o organismo' },
+      { id: '5', concept: 'Artérias', def: 'Vasos elásticos que levam o sangue PARA FORA do coração sob alta pressão' },
+      { id: '6', concept: 'Veias', def: 'Possuem válvulas e trazem o sangue DE VOLTA ao coração' },
+      { id: '7', concept: 'Capilares', def: 'Vasos finíssimos onde ocorre a troca de oxigênio e nutrientes com as células' },
+      { id: '8', concept: 'Septo', def: 'Parede que separa os dois lados do coração e impede a mistura do sangue' },
+      { id: '9', concept: 'Válvulas Cardíacas', def: 'Pequenas "portas" internas que impedem o sangue de voltar na direção errada' },
+      { id: '10', concept: 'Circulação Pulmonar', def: 'Circuito específico onde o sangue vai aos pulmões para liberar o gás carbônico' }
+    ];
+
+    let selectedNode = null;
+    let connections = [];
+    const canvas = document.getElementById('lines-canvas');
+    const ctx = canvas.getContext('2d');
+    const board = document.getElementById('board');
+
+    // Função para embaralhar os blocos
+    function shuffle(array) {
+      return array.sort(() => Math.random() - 0.5);
+    }
+
+    // Inicializa ou reinicia o jogo
+    function initGame() {
+      document.getElementById('concepts-col').innerHTML = '';
+      document.getElementById('defs-col').innerHTML = '';
+      document.getElementById('win-screen').style.display = 'none';
+      selectedNode = null;
+      connections = [];
+      
+      const shuffledConcepts = shuffle([...pairs]);
+      const shuffledDefs = shuffle([...pairs]);
+
+      shuffledConcepts.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'node concept-node';
+        div.dataset.id = item.id;
+        div.innerText = item.concept;
+        div.onclick = () => handleNodeClick(div, 'concept');
+        document.getElementById('concepts-col').appendChild(div);
+      });
+
+      shuffledDefs.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'node def-node';
+        div.dataset.id = item.id;
+        div.innerText = item.def;
+        div.onclick = () => handleNodeClick(div, 'def');
+        document.getElementById('defs-col').appendChild(div);
+      });
+
+      // Aguarda um pequeno delay para garantir que o layout renderizou antes de puxar as posições
+      setTimeout(resizeCanvas, 100);
+    }
+
+    function handleNodeClick(element, type) {
+      if (element.classList.contains('connected')) return;
+
+      if (selectedNode === element) {
+        element.classList.remove('selected');
+        selectedNode = null;
+        return;
+      }
+
+      if (!selectedNode) {
+        element.classList.add('selected');
+        selectedNode = element;
+        return;
+      }
+
+      if ((selectedNode.classList.contains('concept-node') && type === 'concept') ||
+          (selectedNode.classList.contains('def-node') && type === 'def')) {
+        selectedNode.classList.remove('selected');
+        element.classList.add('selected');
+        selectedNode = element;
+        return;
+      }
+
+      if (selectedNode.dataset.id === element.dataset.id) {
+        selectedNode.classList.remove('selected');
+        selectedNode.classList.add('connected');
+        element.classList.add('connected');
+        
+        connections.push({ node1: selectedNode, node2: element });
+        selectedNode = null;
+        drawLines();
+        checkWin();
+      } else {
+        element.classList.add('shake');
+        selectedNode.classList.add('shake');
+        setTimeout(() => {
+          element.classList.remove('shake');
+          if(selectedNode) selectedNode.classList.remove('shake', 'selected');
+          selectedNode = null;
+        }, 400);
+      }
+    }
+
+    function getConnectorPoint(element) {
+      const rect = element.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      const isLeftCol = element.classList.contains('concept-node');
+      
+      return {
+        x: isLeftCol ? (rect.right - boardRect.left) : (rect.left - boardRect.left),
+        y: rect.top - boardRect.top + (rect.height / 2)
+      };
+    }
+
+    function drawLines() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#10b981'; 
+      ctx.lineCap = 'round';
+
+      connections.forEach(conn => {
+        const p1 = getConnectorPoint(conn.node1);
+        const p2 = getConnectorPoint(conn.node2);
+        
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        
+        const offset = 40;
+        ctx.bezierCurveTo(p1.x + offset, p1.y, p2.x - offset, p2.y, p2.x, p2.y);
+        ctx.stroke();
+      });
+    }
+
+    function resizeCanvas() {
+      canvas.width = board.clientWidth;
+      canvas.height = board.clientHeight;
+      drawLines();
+    }
+
+    function checkWin() {
+      if (connections.length === pairs.length) {
+        setTimeout(() => {
+          document.getElementById('win-screen').style.display = 'block';
+          // Rola a tela suavemente para baixo para o jogador ver o botão de restart
+          window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        }, 500);
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    
+    // Inicia o jogo
+    initGame();
+  </script>
+</body>
+</html>
